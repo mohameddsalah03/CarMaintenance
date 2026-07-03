@@ -105,14 +105,14 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Bookings
         public async Task<ActionResult<BookingDto>> AssignTechnician(int id)
             => Ok(await _serviceManager.BookingService.AssignTechnicianAsync(id));
 
-        
-        //[Authorize(Roles = "Admin")]
-        //[HttpPatch("{id:int}/admin-cancel")]
-        //public async Task<ActionResult> AdminCancelBooking(int id)
-        //{
-        //    await _serviceManager.BookingService.CancelBookingByAdminAsync(id);
-        //    return Ok(new { message = "تم إلغاء الحجز بواسطة الإدارة" });
-        //}
+
+        [Authorize(Roles = "Admin")]
+        [HttpPatch("{id:int}/admin-cancel")]
+        public async Task<ActionResult> AdminCancelBooking(int id, [FromBody] AdminCancelBookingDto dto)
+        {
+            await _serviceManager.BookingService.CancelBookingByAdminAsync(id, dto.Reason);
+            return Ok(new { message = "تم إلغاء الحجز بواسطة الإدارة" });
+        }
 
         #endregion
 

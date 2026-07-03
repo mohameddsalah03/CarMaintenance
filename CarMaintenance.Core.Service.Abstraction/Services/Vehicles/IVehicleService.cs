@@ -1,4 +1,5 @@
 ﻿using CarMaintenance.Shared.DTOs.Vehicles;
+using CarMaintenance.Shared.DTOs.Vehicles.History;
 
 namespace CarMaintenance.Core.Service.Abstraction.Services.Vehicles
 {
@@ -14,6 +15,8 @@ namespace CarMaintenance.Core.Service.Abstraction.Services.Vehicles
 
         // Admin endpoints
         Task<IEnumerable<VehicleDto>> GetAllVehiclesAsync();
+
+        Task<VehicleHistoryDto> GetVehicleHistoryAsync(int vehicleId, string userId);
 
     }
 }

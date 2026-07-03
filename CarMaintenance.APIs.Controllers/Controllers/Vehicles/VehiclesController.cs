@@ -1,6 +1,7 @@
 ﻿using CarMaintenance.APIs.Controllers.Controllers.Base;
 using CarMaintenance.Core.Service.Abstraction.Services;
 using CarMaintenance.Shared.DTOs.Vehicles;
+using CarMaintenance.Shared.DTOs.Vehicles.History;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -20,7 +21,7 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Vehicles
 
         [Authorize]
         [HttpGet("{id:int}")] // GET: /api/Vehicles/9
-        public async Task<ActionResult<VehicleDto>> GetVehicle([FromRoute] int id)
+        public async Task<ActionResult<VehicleDto>> GetVehicle(int id)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             var vehicle = await serviceManager.VehicleService.GetVehicleByIdAsync(id, userId!);
@@ -38,9 +39,7 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Vehicles
 
         [Authorize]
         [HttpPut("{id:int}")] // PUT: /api/Vehicles/1
-        public async Task<ActionResult<VehicleDto>> UpdateVehicle(
-            [FromRoute] int id,
-            [FromBody] UpdateVehicleDto updateDto)
+        public async Task<ActionResult<VehicleDto>> UpdateVehicle(int id, [FromBody] UpdateVehicleDto updateDto)
         {
             updateDto.Id = id;
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -50,7 +49,7 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Vehicles
 
         [Authorize]
         [HttpDelete("{id:int}")] // DELETE: /api/Vehicles/1
-        public async Task<ActionResult> DeleteVehicle([FromRoute] int id)
+        public async Task<ActionResult> DeleteVehicle(int id)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             await serviceManager.VehicleService.DeleteVehicleAsync(id, userId!);
@@ -64,5 +63,15 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Vehicles
             var vehicles = await serviceManager.VehicleService.GetAllVehiclesAsync();
             return Ok(vehicles);
         }
+
+        [Authorize(Roles = "Customer")]
+        [HttpGet("{vehicleId:int}/history")]
+        public async Task<ActionResult<VehicleHistoryDto>> GetVehicleHistory(int vehicleId)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var history = await serviceManager.VehicleService.GetVehicleHistoryAsync(vehicleId, userId!);
+            return Ok(history);
+        }
+
     }
 }

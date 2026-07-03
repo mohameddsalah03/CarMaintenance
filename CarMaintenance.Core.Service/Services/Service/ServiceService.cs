@@ -2,6 +2,7 @@
 using CarMaintenance.Core.Domain.Contracts.Persistence;
 using CarMaintenance.Core.Domain.Models.Data;
 using CarMaintenance.Core.Domain.Specifications.Reviews;
+using CarMaintenance.Core.Domain.Specifications.Services;
 using CarMaintenance.Core.Domain.Specifications.Technicians;
 using CarMaintenance.Core.Domain.Specifications.Vehicles;
 using CarMaintenance.Core.Service.Abstraction.Common.Infrastructure;
@@ -101,7 +102,7 @@ namespace CarMaintenance.Core.Service
             var serviceDetails = mapper.Map<ServiceDetailsDto>(service);
             await EnrichSingleWithRatingAsync(serviceDetails);
 
-            var techSpec = new TechnicianByServiceCategorySpecification( service.Category, onlyAvailable: true);
+            var techSpec = new TechnicianByServiceCategorySpecification(service.Category, onlyAvailable: true);
             var filteredTechnicians = await unitOfWork.GetRepo<Technician, string>() .GetAllWithSpecAsync(techSpec);
 
             serviceDetails.AvailableTechnicians = mapper.Map<List<TechniciansDto>>(filteredTechnicians);
@@ -167,9 +168,7 @@ namespace CarMaintenance.Core.Service
             var reviews = (await unitOfWork.GetRepo<Review, int>().GetAllWithSpecAsync(reviewSpec)).ToList();
 
             dto.ReviewCount = reviews.Count;
-            dto.AverageRating = reviews.Any()
-                ? Math.Round(reviews.Average(r =>
-                    (r.ServiceRating + r.TechnicianRating) / 2.0), 1): 0;
+            dto.AverageRating = reviews.Any()? Math.Round(reviews.Average(r => (r.ServiceRating + r.TechnicianRating) / 2.0), 1) : 0;
         }
 
         private async Task<List<ValidatedServiceSuggestionDto>> ValidateAndEnrichServiceIdsAsync(List<AiRecommendedServiceDto> aiServices)

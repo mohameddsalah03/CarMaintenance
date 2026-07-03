@@ -10,5 +10,7 @@
 
         public string ServiceDescription { get; set; } = null!; 
         public string ServiceCategory { get; set; } = null!;
+
+        public bool IsAdditional { get; set; }   // false 
     }
 }

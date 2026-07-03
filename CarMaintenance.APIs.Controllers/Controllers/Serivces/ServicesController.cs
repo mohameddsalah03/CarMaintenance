@@ -52,9 +52,7 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Serivces
 
         [Authorize(Roles = "Admin")]
         [HttpPut("{id:int}")] // PUT: /api/Services/1
-        public async Task<ActionResult<ServiceDto>> UpdateService(
-             int id,
-            [FromBody] UpdateServiceDto updateDto)
+        public async Task<ActionResult<ServiceDto>> UpdateService(int id,[FromBody] UpdateServiceDto updateDto)
         {
             updateDto.Id = id;
             var service = await serviceManager.ServiceService.UpdateServiceAsync(updateDto);
@@ -63,7 +61,7 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Serivces
 
         [Authorize(Roles = "Admin")]
         [HttpDelete("{id:int}")] // DELETE: /api/Services/1
-        public async Task<ActionResult> DeleteService( int id)
+        public async Task<ActionResult> DeleteService(int id)
         {
             await serviceManager.ServiceService.DeleteServiceAsync(id);
             return NoContent();

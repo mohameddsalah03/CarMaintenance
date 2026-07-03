@@ -80,7 +80,7 @@ namespace CarMaintenance.Core.Service.Services.Auth
             var user = await _userManager.FindByEmailAsync(loginDto.Email);
             if (user is null) throw new UnauthorizedException("البريد الإلكتروني أو كلمة المرور غير صحيحة");
 
-            var result = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true); // 5 to MaxFailedAccessAttempts
+            var result = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true); // 5 to MaxFailedAccessAttempts acc will be locked for 5m
 
             if (result.IsNotAllowed) throw new UnauthorizedException("Account Not Confirmed Yet");
             if (result.IsLockedOut) throw new UnauthorizedException("Account Is Locked");
@@ -169,7 +169,7 @@ namespace CarMaintenance.Core.Service.Services.Auth
             if (user is null)
                 throw  new UnauthorizedException("This User is not Registered");
 
-            var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+            var token = await _userManager.GeneratePasswordResetTokenAsync(user); // Identity Reset Token Not JWT
             var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
 
             var resetUrl = $"{_appSettings.FrontendUrl.TrimEnd('/')}/reset-password?email={user.Email}&token={encodedToken}";
@@ -215,15 +215,14 @@ namespace CarMaintenance.Core.Service.Services.Auth
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Key)),
                 ValidateIssuer = false,   
                 ValidateAudience = false,
-                ValidateLifetime = false,   
+                ValidateLifetime = false,   // must be false because we make new token 
                 ClockSkew = TimeSpan.Zero
             };
 
             ClaimsPrincipal principal;
             try
             {
-                principal = tokenHandler.ValidateToken(
-                    refreshTokenDto.Token, tokenValidationParameters, out var validatedToken);
+                principal = tokenHandler.ValidateToken(refreshTokenDto.Token, tokenValidationParameters, out var validatedToken);
 
                 if (validatedToken is not JwtSecurityToken jwt ||
                     !jwt.Header.Alg.Equals(SecurityAlgorithms.HmacSha256, StringComparison.InvariantCultureIgnoreCase))
@@ -291,7 +290,7 @@ namespace CarMaintenance.Core.Service.Services.Auth
                 audience: _jwtSettings.Audience,
                 expires: DateTime.UtcNow.AddMinutes(_jwtSettings.DurationInMinutes),
                 claims: claims,
-                signingCredentials: signingCreds);
+                signingCredentials: signingCreds); 
 
             // 1- Access Token 
             var accessToken = new JwtSecurityTokenHandler().WriteToken(jwtToken); // Convert jwtToken json To string
@@ -299,7 +298,7 @@ namespace CarMaintenance.Core.Service.Services.Auth
             // 2- Refresh Token
             var refreshToken = GenerateRefreshToken();
 
-            //  refreshDuration based on remember me
+            //  refreshDuration based on remember me               30 Days                                      1 day
             var refreshDuration = rememberMe  ? _jwtSettings.RefreshTokenDurationInDays :_jwtSettings.RefreshTokenShortDurationInDays; 
 
             user.RefreshToken = refreshToken;
@@ -316,12 +315,12 @@ namespace CarMaintenance.Core.Service.Services.Auth
             return Convert.ToBase64String(randomBytes);
         }
 
-        // "ahmed@gmail.com" -> "ahmed_a3f9c2"
+        //  adding suffix cause userName Must be unique in (ASP.NET Identity)
         private static string GenerateUserName(string email)
         {
             var localPart = email.Split('@')[0];
             var uniqueSuffix = Guid.NewGuid().ToString("N")[..6];
-            return $"{localPart}_{uniqueSuffix}".ToLower();
+            return $"{localPart}_{uniqueSuffix}".ToLower();             //"ahmed@gmail.com" -> "ahmed_a3f9c2"
         }
 
         #endregion

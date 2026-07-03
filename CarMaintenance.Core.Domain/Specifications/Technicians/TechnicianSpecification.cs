@@ -18,7 +18,7 @@ namespace CarMaintenance.Core.Domain.Specifications.Technicians
             AddOrderByDesc(t => t.Rating);
         }
 
-        // Get Technician by ID
+        // Get Technician by Id
         public TechnicianSpecification(string id) : base(id)
         {
             AddIncludes();

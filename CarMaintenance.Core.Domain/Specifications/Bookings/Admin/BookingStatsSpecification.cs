@@ -28,20 +28,43 @@ namespace CarMaintenance.Core.Domain.Specifications.Bookings.Admin
                             b.ScheduledDate < dayEnd;
         }
 
-        // Completed bookings for revenue calculation
-        public static BookingStatsSpecification ForRevenue()
-            => new BookingStatsSpecification(BookingStatus.Completed);
+        //// Completed bookings for revenue calculation
+        //public static BookingStatsSpecification ForRevenue()
+        //    => new BookingStatsSpecification(BookingStatus.Completed);
+        //
+        //// Today's completed bookings for today's revenue
+        //public static BookingStatsSpecification ForTodayRevenue(DateTime today)
+        //{
+        //    var dayStart = today.Date;
+        //    var dayEnd = dayStart.AddDays(1);
+        //    var spec = new BookingStatsSpecification();
+        //    spec.Criteria = b =>
+        //        b.Status == BookingStatus.Completed &&
+        //        b.ScheduledDate >= dayStart &&
+        //        b.ScheduledDate < dayEnd;
+        //    return spec;
+        //}
 
-        // Today's completed bookings for today's revenue
+        // بعد ✅ — بيحسب الفلوس المُحصَّلة فعلاً (كاش مؤكد + كارت مدفوع)
+        
+        public static BookingStatsSpecification ForRevenue()
+        {
+            var spec = new BookingStatsSpecification();
+            spec.Criteria = b => b.PaymentStatus == PaymentStatus.Paid;
+            return spec;
+        }
+
+        // إيراد النهاردة = الفلوس اللي اتحصّلت النهاردة فعلاً (حسب PaidAt مش ScheduledDate)
         public static BookingStatsSpecification ForTodayRevenue(DateTime today)
         {
             var dayStart = today.Date;
             var dayEnd = dayStart.AddDays(1);
             var spec = new BookingStatsSpecification();
             spec.Criteria = b =>
-                b.Status == BookingStatus.Completed &&
-                b.ScheduledDate >= dayStart &&
-                b.ScheduledDate < dayEnd;
+                b.PaymentStatus == PaymentStatus.Paid &&
+                b.PaidAt.HasValue &&
+                b.PaidAt.Value >= dayStart &&
+                b.PaidAt.Value < dayEnd;
             return spec;
         }
 

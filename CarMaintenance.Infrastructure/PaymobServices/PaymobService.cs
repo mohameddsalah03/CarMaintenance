@@ -137,7 +137,8 @@ namespace CarMaintenance.Infrastructure.PaymobServices
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new BadRequestException($"Paymob API Error: {response.StatusCode}");
+                // بايموب بترجع سبب الرفض في الـ body — لازم نشوفه
+                throw new BadRequestException($"Paymob API Error: {response.StatusCode} - {responseBody}");
             }
 
             return JsonSerializer.Deserialize<T>(responseBody, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });

@@ -66,30 +66,23 @@ namespace CarMaintenance.Core.Service.Services.Payments
 
             booking.PaymentMethod = method;
 
-            // 7️ Cash flow 
             if (method == PaymentMethod.Cash)
             {
-                booking.PaymentStatus = PaymentStatus.Paid;
-                booking.PaidAt = DateTime.UtcNow;                  
-                booking.PaymentProcessedByUserId = userId;         
+                booking.PaymentMethod = PaymentMethod.Cash;
+                booking.PaymentStatus = PaymentStatus.Pending;   
 
                 _unitOfWork.GetRepo<Booking, int>().Update(booking);
                 await _unitOfWork.SaveChangesAsync();
 
                 await _notificationService.SendAsync(
                     userId: userId,
-                    title: "تم تأكيد الدفع نقداً",
-                    message: $"تم تسجيل دفع الحجز {booking.BookingNumber} نقداً ({booking.TotalCost} ج.م).",
+                    title: "تم اختيار الدفع نقداً",
+                    message: $"سيتم تحصيل مبلغ {booking.TotalCost} ج.م عند استلام السيارة.",
                     type: NotificationType.PaymentCompleted,
                     actionUrl: $"/bookings/{booking.Id}");
 
-                return new PaymentInitiatedDto
-                {
-                    IFrameUrl = string.Empty,
-                    PaymentToken = "cash" // paymob معناها مفيش  
-                };
+                return new PaymentInitiatedDto { IFrameUrl = string.Empty, PaymentToken = "cash" };
             }
-
             // 8 CreditCard flow 
             _unitOfWork.GetRepo<Booking, int>().Update(booking);
             await _unitOfWork.SaveChangesAsync();
@@ -119,7 +112,10 @@ namespace CarMaintenance.Core.Service.Services.Payments
             if (string.IsNullOrEmpty(merchantOrderId))
                 return;
 
-            var bookingNumber = merchantOrderId.Replace("FIXORA-", "");
+            // ✅ جديد — يشيل البادئة FIXORA- والـ suffix بتاع الـ Ticks
+            var raw = merchantOrderId.Substring("FIXORA-".Length);   // BK-20260703-A1B2C3-637xxxxxxxx
+            var lastDash = raw.LastIndexOf('-');
+            var bookingNumber = lastDash > 0 ? raw.Substring(0, lastDash) : raw;  // BK-20260703-A1B2C3
             var booking = await _unitOfWork.GetRepo<Booking, int>().GetWithSpecAsync(new BookingByNumberSpecification(bookingNumber));
 
             if (booking == null)
@@ -171,12 +167,38 @@ namespace CarMaintenance.Core.Service.Services.Payments
                     actionUrl: $"/bookings/{booking.Id}");
             }
         }
+        public async Task ConfirmCashPaymentAsync(int bookingId, string adminUserId)
+        {
+            var booking = await _unitOfWork.GetRepo<Booking, int>().GetWithSpecAsync(new BookingSpecification(bookingId));
+
+            if (booking is null) throw new NotFoundException(nameof(Booking), bookingId);
+            if (booking.PaymentMethod != PaymentMethod.Cash)
+                throw new BadRequestException("هذا الحجز ليس دفعاً نقدياً");
+            if (booking.PaymentStatus == PaymentStatus.Paid)
+                throw new BadRequestException("تم تحصيل الدفع بالفعل");
+            if (booking.Status != BookingStatus.Completed)
+                throw new BadRequestException("لا يمكن تأكيد الدفع قبل إتمام الصيانة");
+
+            booking.PaymentStatus = PaymentStatus.Paid;
+            booking.PaidAt = DateTime.UtcNow;
+            booking.PaymentProcessedByUserId = adminUserId;   
+
+            _unitOfWork.GetRepo<Booking, int>().Update(booking);
+            await _unitOfWork.SaveChangesAsync();
+
+            await _notificationService.SendAsync(
+                userId: booking.UserId,
+                title: "تم تأكيد استلام الدفع",
+                message: $"تم تحصيل مبلغ {booking.TotalCost} ج.م نقداً للحجز {booking.BookingNumber}.",
+                type: NotificationType.PaymentCompleted,
+                actionUrl: $"/bookings/{booking.Id}");
+        }
 
         #endregion
 
         #region Private Helpers
 
-        
+
         private async Task<PaymentInitiatedDto> InitiatePaymobPaymentAsync(Booking booking)
         {
             var integrationId = _paymobSettings.CardIntegrationId;
@@ -184,7 +206,9 @@ namespace CarMaintenance.Core.Service.Services.Payments
             var amountCents = (int)(booking.TotalCost * 100);
             var email = booking.User?.Email ?? "noemail@fixora.com";
             var phone = booking.User?.PhoneNumber ?? "01000000000";
-            var merchantOrderId = $"FIXORA-{booking.BookingNumber}";
+
+            // ✅ suffix فريد لكل محاولة عشان بايموب ماترفضش المكرر
+            var merchantOrderId = $"FIXORA-{booking.BookingNumber}-{DateTime.UtcNow.Ticks}";
 
             var authToken = await _paymobService.GetAuthTokenAsync();
             var orderId = await _paymobService.CreateOrderAsync(authToken, amountCents, merchantOrderId);

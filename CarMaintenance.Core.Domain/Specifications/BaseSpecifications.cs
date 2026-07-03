@@ -18,8 +18,10 @@ namespace CarMaintenance.Core.Domain.Specifications
         public bool IsPaginationEnabled { get; set; }
         public List<string> ThenIncludeStrings { get; set; } = new();
 
+        // for everyThing no filtration 
         protected BaseSpecifications() { }
 
+        // filtration using where only 
         protected BaseSpecifications(Expression<Func<TEntity, bool>> criteriaExpression)
         {
             Criteria = criteriaExpression;

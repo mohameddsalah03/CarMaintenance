@@ -6,5 +6,7 @@ namespace CarMaintenance.Core.Service.Abstraction.Services.Payments
     {
         Task<PaymentInitiatedDto> InitiatePaymentAsync(InitiatePaymentDto dto, string userId);
         Task HandleCallbackAsync(string rawBody, string hmac);
+
+        Task ConfirmCashPaymentAsync(int bookingId, string adminUserId);
     }
 }

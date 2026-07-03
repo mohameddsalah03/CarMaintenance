@@ -10,7 +10,7 @@ namespace CarMaintenance.APIs.Extensions
 {
     public static class IdentityExtensions
     {
-        public static IServiceCollection AddIdentityServices(this IServiceCollection services,IConfiguration configuration)
+        public static IServiceCollection AddIdentityServices(this IServiceCollection services , IConfiguration configuration)
         {
             services.Configure<JwtSettings>(configuration.GetSection("JwtSettings"));
 
@@ -27,18 +27,25 @@ namespace CarMaintenance.APIs.Extensions
                 options.Lockout.MaxFailedAccessAttempts = 5;
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
             })
-            .AddEntityFrameworkStores<CarDbContext>()
+            .AddEntityFrameworkStores<CarDbContext>() // link identity with DB
             .AddDefaultTokenProviders();
 
-            
+            // for reset pass 
+            services.Configure<DataProtectionTokenProviderOptions>(options =>
+            {
+                options.TokenLifespan = TimeSpan.FromHours(1);
+            });
+
             services.ConfigureApplicationCookie(options =>
             {
+                // Return 401 instead of redirecting to login page when user is not authenticated
                 options.Events.OnRedirectToLogin = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                     return Task.CompletedTask;
                 };
 
+                // Return 403 instead of redirecting when user is authenticated but not authorized
                 options.Events.OnRedirectToAccessDenied = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -63,8 +70,7 @@ namespace CarMaintenance.APIs.Extensions
                     ClockSkew = TimeSpan.Zero,
                     ValidIssuer = configuration["JwtSettings:Issuer"],
                     ValidAudience = configuration["JwtSettings:Audience"],
-                    IssuerSigningKey = new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(configuration["JwtSettings:Key"]!))
+                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["JwtSettings:Key"]!))
                 };
 
                 options.Events = new JwtBearerEvents

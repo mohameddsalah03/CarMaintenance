@@ -19,6 +19,17 @@ namespace CarMaintenance.APIs.Controllers.Controllers.Payments
             return Ok(result);
         }
 
+
+        // POST: /api/payments/{bookingId}/confirm-cash
+        [Authorize(Roles = "Admin")]
+        [HttpPost("{bookingId:int}/confirm-cash")]
+        public async Task<ActionResult> ConfirmCashPayment(int bookingId)
+        {
+            var adminUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+            await _paymentService.ConfirmCashPaymentAsync(bookingId, adminUserId);
+            return Ok(new { message = "تم تأكيد استلام الدفع النقدي بنجاح" });
+        }
+
         // POST: /api/payments/callback
         [AllowAnonymous]
         [HttpPost("callback")]

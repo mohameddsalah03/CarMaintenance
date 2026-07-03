@@ -141,17 +141,18 @@ namespace CarMaintenance.Core.Service.Services.Technicians
 
             technician.Specialization = updateDto.Specialization;
 
+            // check cause int? may be nullable
             if (updateDto.IsAvailable.HasValue)
                 technician.IsAvailable = updateDto.IsAvailable.Value;
-
             if (updateDto.ExperienceYears.HasValue)
                 technician.ExperienceYears = updateDto.ExperienceYears.Value;
 
             var user = technician.User;
 
-            if (!string.IsNullOrEmpty(updateDto.DisplayName) &&
-                updateDto.DisplayName != user.DisplayName)
+            // check new displayName ?
+            if (!string.IsNullOrEmpty(updateDto.DisplayName) && updateDto.DisplayName != user.DisplayName)
             {
+                // check any user has this displayName?
                 var displayNameTaken = await _userManager.Users.AnyAsync(u => u.DisplayName == updateDto.DisplayName && u.Id != user.Id);
 
                 if (displayNameTaken)
@@ -190,6 +191,7 @@ namespace CarMaintenance.Core.Service.Services.Technicians
             var updated = await _unitOfWork.GetRepo<Technician, string>().GetWithSpecAsync(updatedSpec);
             return _mapper.Map<TechniciansDto>(updated!);
         }
+        
         public async Task DeleteTechnicianAsync(string id)
         {
             var technician = await _unitOfWork.GetRepo<Technician, string>().GetByIdAsync(id);

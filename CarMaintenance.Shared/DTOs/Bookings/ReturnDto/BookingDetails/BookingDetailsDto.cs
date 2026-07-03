@@ -12,5 +12,7 @@ namespace CarMaintenance.Shared.DTOs.Bookings.ReturnDto.BookingDetails
 
         public int? CustomerTotalBookings { get; set; }
 
+       
+
     }
 }

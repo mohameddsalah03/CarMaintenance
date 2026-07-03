@@ -9,7 +9,7 @@ namespace CarMaintenance.Core.Domain.Specifications.Vehicles
         {
         }
 
-        public VehicleByPlateNumberSpecification(string plateNumber, int excludeId)
+        public VehicleByPlateNumberSpecification(string plateNumber, int excludeId) // بنشوف لو عربيه غير اللي هنعدل عليها موجود نفس رقم اللوحه لو اه ف متكملش 
             : base(v => v.PlateNumber == plateNumber && v.Id != excludeId)
         {
         }

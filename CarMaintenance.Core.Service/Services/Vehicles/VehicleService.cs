@@ -5,6 +5,7 @@ using CarMaintenance.Core.Domain.Specifications.Bookings;
 using CarMaintenance.Core.Domain.Specifications.Vehicles;
 using CarMaintenance.Core.Service.Abstraction.Services.Vehicles;
 using CarMaintenance.Shared.DTOs.Vehicles;
+using CarMaintenance.Shared.DTOs.Vehicles.History;
 using CarMaintenance.Shared.Exceptions;
 using CarMaintenance.Shared.Helpers;
 
@@ -115,5 +116,24 @@ namespace CarMaintenance.Core.Service.Services.Vehicles
             unitOfWork.GetRepo<Vehicle, int>().Delete(vehicle);
             await unitOfWork.SaveChangesAsync();
         }
+
+
+        public async Task<VehicleHistoryDto> GetVehicleHistoryAsync(int vehicleId, string userId)
+        {
+            var vehicle = await unitOfWork.GetRepo<Vehicle, int>() .GetWithSpecAsync(new VehicleSpecification(vehicleId, userId));
+
+            if (vehicle is null)
+                throw new NotFoundException(nameof(Vehicle), vehicleId);
+
+            var bookings = (await unitOfWork.GetRepo<Booking, int>().GetAllWithSpecAsync(new VehicleHistorySpecification(vehicleId, userId))).ToList();
+
+            var dto = mapper.Map<VehicleHistoryDto>(vehicle);
+            dto.TotalVisits = bookings.Count;
+            dto.TotalSpent = bookings.Sum(b => b.TotalCost);
+            dto.History = mapper.Map<List<VehicleHistoryItemDto>>(bookings);
+
+            return dto;
+        }
+
     }
 }

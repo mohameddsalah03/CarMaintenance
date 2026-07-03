@@ -11,6 +11,7 @@ using CarMaintenance.Shared.DTOs.Reviews;
 using CarMaintenance.Shared.DTOs.Services;
 using CarMaintenance.Shared.DTOs.Technicians;
 using CarMaintenance.Shared.DTOs.Vehicles;
+using CarMaintenance.Shared.DTOs.Vehicles.History;
 using System.Text.Json;
 
 namespace CarMaintenance.Core.Service.Mapping
@@ -138,6 +139,20 @@ namespace CarMaintenance.Core.Service.Mapping
             // Notification 
             CreateMap<Notification, NotificationDto>()
                 .ForMember(dest => dest.Type,opt => opt.MapFrom(src => src.Type.ToString()));
+
+
+            // Vehicle History
+            CreateMap<Vehicle, VehicleHistoryDto>()
+                .ForMember(dest => dest.VehicleId, opt => opt.MapFrom(src => src.Id))
+                .ForMember(dest => dest.TotalVisits, opt => opt.Ignore())   // بتتحسب في السيرفس
+                .ForMember(dest => dest.TotalSpent, opt => opt.Ignore())
+                .ForMember(dest => dest.History, opt => opt.Ignore());
+
+            CreateMap<Booking, VehicleHistoryItemDto>()
+                .ForMember(dest => dest.BookingId, opt => opt.MapFrom(src => src.Id))
+                .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()))
+                .ForMember(dest => dest.TechnicianName, opt => opt.MapFrom(src => src.AssignedTechnician != null ? src.AssignedTechnician.User.DisplayName : null))
+                .ForMember(dest => dest.Services, opt => opt.MapFrom(src => src.BookingServices.Select(bs => bs.Service != null ? bs.Service.Name : string.Empty)));
 
         }
 
