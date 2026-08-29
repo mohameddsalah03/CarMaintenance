@@ -49,7 +49,7 @@ namespace CarMaintenance.Core.Domain.Specifications.Bookings
                     break;
                 case "datedesc":
                 default:
-                    AddOrderByDesc(b => b.ScheduledDate);
+                    AddOrderByDesc(b => b.Id);
                     break;
             }
         }

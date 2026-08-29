@@ -29,7 +29,7 @@ namespace CarMaintenance.Infrastructure.Persistence.Data.Config
                     status => Enum.Parse<BookingStatus>(status, true))
                 .IsRequired();
 
-           
+
             // Relationships
             builder.HasOne(bs => bs.Booking)
                 .WithMany(b => b.BookingServices)

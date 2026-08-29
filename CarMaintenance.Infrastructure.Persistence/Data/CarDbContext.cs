@@ -36,8 +36,5 @@ namespace CarMaintenance.Infrastructure.Persistence.Data
         public DbSet<Vehicle> Vehicles { get; set; }
 
 
-
-
-
     }
 }

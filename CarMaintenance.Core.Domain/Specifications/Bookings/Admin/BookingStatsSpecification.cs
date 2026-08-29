@@ -8,7 +8,7 @@ namespace CarMaintenance.Core.Domain.Specifications.Bookings.Admin
         // All bookings for counting
         public BookingStatsSpecification() : base() { }
 
-        // Bookings for a specific date (range comparison — uses index)
+        // Bookings for a specific date 
         public BookingStatsSpecification(DateTime date)
             : base(BuildDateRangeCriteria(date))
         { }
@@ -28,25 +28,7 @@ namespace CarMaintenance.Core.Domain.Specifications.Bookings.Admin
                             b.ScheduledDate < dayEnd;
         }
 
-        //// Completed bookings for revenue calculation
-        //public static BookingStatsSpecification ForRevenue()
-        //    => new BookingStatsSpecification(BookingStatus.Completed);
-        //
-        //// Today's completed bookings for today's revenue
-        //public static BookingStatsSpecification ForTodayRevenue(DateTime today)
-        //{
-        //    var dayStart = today.Date;
-        //    var dayEnd = dayStart.AddDays(1);
-        //    var spec = new BookingStatsSpecification();
-        //    spec.Criteria = b =>
-        //        b.Status == BookingStatus.Completed &&
-        //        b.ScheduledDate >= dayStart &&
-        //        b.ScheduledDate < dayEnd;
-        //    return spec;
-        //}
-
-        // بعد ✅ — بيحسب الفلوس المُحصَّلة فعلاً (كاش مؤكد + كارت مدفوع)
-        
+    
         public static BookingStatsSpecification ForRevenue()
         {
             var spec = new BookingStatsSpecification();
@@ -68,8 +50,7 @@ namespace CarMaintenance.Core.Domain.Specifications.Bookings.Admin
             return spec;
         }
 
-        private static System.Linq.Expressions.Expression<System.Func<Booking, bool>>
-            BuildDateRangeCriteria(DateTime date)
+        private static System.Linq.Expressions.Expression<System.Func<Booking, bool>>BuildDateRangeCriteria(DateTime date)
         {
             var dayStart = date.Date;
             var dayEnd = dayStart.AddDays(1);

@@ -89,7 +89,7 @@ namespace CarMaintenance.Core.Service.Mapping
                 .ForMember(dest => dest.ServicePrice, opt => opt.MapFrom(src => src.Service.BasePrice))
                 .ForMember(dest => dest.ServiceDescription,opt => opt.MapFrom(src => src.Service.Description))    
                 .ForMember(dest => dest.ServiceCategory,opt => opt.MapFrom(src => src.Service.Category))
-                .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString()));
+                .ForMember(dest => dest.Status, opt => opt.MapFrom(src => src.Status.ToString())); 
 
             // 
             CreateMap<AdditionalIssue, AdditionalIssueDto>()

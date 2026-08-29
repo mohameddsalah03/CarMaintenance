@@ -31,15 +31,13 @@ namespace CarMaintenance.Core.Service.Services.Bookings
         private const int WorkStartMinutes = 9 * 60;   // 9:00
         private const int WorkEndMinutes = 17 * 60;    // 5:00
         private const int MaxDailyMinutes = 480;       // 8 h per technician per day
-        
+
         private const int SlotStepMinutes = 60;        // advance cursor by 1 h per slot
         private const int MinSlotWidth = 30;           // gabs for availability not capacity
         private const int MaxSlotsToReturn = 6;
         private const int MaxDaysLookAhead = 7;
-        
+
         private const double MinCoverage = 0.5;        // partial-match threshold
-
-
 
         #region Customer
 
@@ -56,22 +54,6 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             { Data = data };
         }
 
-        //public async Task<BookingDetailsDto> GetBookingDetailsAsync(int id, string userId)
-        //{
-        //    var booking = await _unitOfWork.GetRepo<Booking, int>().GetWithSpecAsync(new BookingSpecification(id));
-
-        //    if (booking == null) throw new NotFoundException(nameof(Booking), id);
-        //    if (booking.UserId != userId)
-        //        throw new ForbiddenException("ليس لديك صلاحية لعرض هذا الحجز");
-
-        //    var result = _mapper.Map<BookingDetailsDto>(booking);
-        //    if (!string.IsNullOrEmpty(booking.TechnicianId))
-        //        result.TechnicianAvailableSlots = await BuildTechnicianSlotsAsync(booking.TechnicianId);
-
-        //    return result;
-        //}
-
-
         public async Task<BookingDetailsDto> GetBookingDetailsAsync(int id, string userId)
         {
             var booking = await _unitOfWork.GetRepo<Booking, int>().GetWithSpecAsync(new BookingSpecification(id));
@@ -82,7 +64,8 @@ namespace CarMaintenance.Core.Service.Services.Bookings
 
             var result = _mapper.Map<BookingDetailsDto>(booking);
 
-            var approvedIssues = await _unitOfWork.GetRepo<AdditionalIssue, int>().GetAllWithSpecAsync(new ApprovedAdditionalIssuesByBookingSpecification(id));
+            var approvedIssues = await _unitOfWork.GetRepo<AdditionalIssue, int>()
+                .GetAllWithSpecAsync(new ApprovedAdditionalIssuesByBookingSpecification(id));
 
             var additionalItems = approvedIssues.Select(ai => new BookingServiceDetailsDto
             {
@@ -90,7 +73,7 @@ namespace CarMaintenance.Core.Service.Services.Bookings
                 ServiceDescription = ai.Description ?? string.Empty,
                 ServicePrice = ai.EstimatedCost,
                 ServiceCategory = "مشكلة إضافية",
-                Duration = ai.EstimatedDurationMinutes,   
+                Duration = ai.EstimatedDurationMinutes,
                 Status = ai.Status.ToString(),
                 IsAdditional = true
             });
@@ -105,29 +88,32 @@ namespace CarMaintenance.Core.Service.Services.Bookings
 
         public async Task<BookingDto> CreateBookingAsync(CreateBookingDto dto, string userId)
         {
-            // Vehicle ownership
             var vehicle = await _unitOfWork.GetRepo<Vehicle, int>().GetByIdAsync(dto.VehicleId);
             if (vehicle == null || vehicle.UserId != userId)
                 throw new BadRequestException("السيارة غير موجودة أو لا تخصك");
 
-            // Future date
-            if (dto.ScheduledDate < DateTime.UtcNow)
+            if (string.IsNullOrWhiteSpace(dto.TechnicianId))
+                throw new BadRequestException("يجب اختيار فني");
+
+            var scheduledUtc = dto.ScheduledDate.Kind == DateTimeKind.Utc
+                ? dto.ScheduledDate
+                : dto.ScheduledDate.ToUniversalTime();
+
+            if (scheduledUtc < DateTime.UtcNow)
                 throw new BadRequestException("تاريخ الحجز يجب أن يكون في المستقبل");
 
-            // No duplicate services
             var serviceIds = dto.Services.Select(s => s.ServiceId).ToList();
             if (serviceIds.Count != serviceIds.Distinct().Count())
                 throw new BadRequestException("لا يمكن إضافة نفس الخدمة أكثر من مرة.");
 
-            // No active booking on this vehicle
-            var actives = await _unitOfWork.GetRepo<Booking, int>().GetAllWithSpecAsync(new BookingByVehicleActiveSpecification(dto.VehicleId));
+            var actives = await _unitOfWork.GetRepo<Booking, int>()
+                .GetAllWithSpecAsync(new BookingByVehicleActiveSpecification(dto.VehicleId));
             if (actives.Any())
             {
                 var ex = actives.First();
                 throw new BadRequestException($"هذه السيارة لديها حجز نشط (رقم: {ex.BookingNumber}, الحالة: {ex.Status}).");
             }
 
-            // Load services
             var services = new List<Domain.Models.Data.Service>();
             foreach (var svcId in serviceIds)
             {
@@ -136,25 +122,26 @@ namespace CarMaintenance.Core.Service.Services.Bookings
                 services.Add(svc);
             }
 
-            // Persist booking
+            await ValidateChosenTechnicianAsync(dto.TechnicianId, services, scheduledUtc);
+
             var booking = new Booking
             {
                 BookingNumber = GenerateBookingNumber(),
                 UserId = userId,
                 VehicleId = dto.VehicleId,
-                ScheduledDate = dto.ScheduledDate.Kind == DateTimeKind.Utc ? dto.ScheduledDate : dto.ScheduledDate.ToUniversalTime(),
+                ScheduledDate = scheduledUtc,
                 Description = dto.Description,
                 Status = BookingStatus.Pending,
                 TotalCost = services.Sum(s => s.BasePrice),
                 PaymentMethod = null,                       // Set on payment, not creation
                 PaymentStatus = PaymentStatus.Pending,
-                TechnicianId = null
+                TechnicianId = dto.TechnicianId
             };
 
             await _unitOfWork.GetRepo<Booking, int>().AddAsync(booking);
             await _unitOfWork.SaveChangesAsync();
 
-            // persist bookingService
+            // 10) persist bookingService
             foreach (var svcDto in dto.Services)
             {
                 await _unitOfWork.GetRepo<Domain.Models.Data.BookingService, int>().AddAsync(new Domain.Models.Data.BookingService
@@ -167,22 +154,30 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             }
             await _unitOfWork.SaveChangesAsync();
 
-            //  Auto-assign — never throws; failure only sends admin notification
-            await TryAutoAssignAsync(booking, services);
-
-            //  Re-query with all nav props for the response
+            // 11) Re-query with all nav props for the response
             var created = await _unitOfWork.GetRepo<Booking, int>().GetWithSpecAsync(new BookingSpecification(booking.Id));
 
+            // 12) إشعار العميل
             await _notificationService.SendAsync(
                 userId: userId,
                 title: "تم تأكيد حجزك",
-                message: $"تم إنشاء الحجز رقم {booking.BookingNumber} بنجاح.",
+                message: $"تم إنشاء الحجز رقم {booking.BookingNumber} وتعيين الفني {created!.AssignedTechnician?.User?.DisplayName} بنجاح.",
                 type: NotificationType.BookingCreated,
                 actionUrl: $"/bookings/{booking.Id}");
 
+            // 13) إشعار الفني اللي اختاره العميل
+            if (!string.IsNullOrEmpty(created.AssignedTechnician?.UserId))
+                await _notificationService.SendAsync(
+                    userId: created.AssignedTechnician.UserId,
+                    title: "تم تعيينك على حجز جديد",
+                    message: $"الحجز {created.BookingNumber} — {created.ScheduledDate:dd/MM/yyyy HH:mm}.",
+                    type: NotificationType.TechnicianAssigned,
+                    actionUrl: $"/technician/bookings/{booking.Id}");
+
+            // 14) إشعار الأدمن
             await NotifyAdminsAsync(
                 title: $"حجز جديد #{booking.BookingNumber}",
-                message: $"العميل {created!.User.DisplayName} — " +
+                message: $"العميل {created.User.DisplayName} — " +
                          $"{created.Vehicle.Brand} {created.Vehicle.Model} — " +
                          $"{booking.TotalCost} ج.م.",
                 type: NotificationType.BookingCreated,
@@ -215,11 +210,10 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             var requiredSpecs = MapCategoriesToSpecs(services.Select(s => s.Category));
             var totalDuration = services.Sum(s => s.EstimatedDurationMinutes);
             var now = DateTime.UtcNow;
-            var fromDate = now.Date;  // ← من AddDays(1) إلى Date فقط
-
 
             // Load ALL available technicians ONCE
-            var allAvailable = (await _unitOfWork.GetRepo<Technician, string>().GetAllWithSpecAsync(new TechnicianSpecification(isAvailable: true))).ToList();
+            var allAvailable = (await _unitOfWork.GetRepo<Technician, string>()
+                .GetAllWithSpecAsync(new TechnicianSpecification(isAvailable: true))).ToList();
 
             var results = new List<TechnicianWithSlotsDto>();
 
@@ -234,7 +228,7 @@ namespace CarMaintenance.Core.Service.Services.Bookings
                 var activeTechSpec = new BookingByTechnicianActiveSpecification(tech.Id);
                 var activeTechBookings = (await _unitOfWork.GetRepo<Booking, int>().GetAllWithSpecAsync(activeTechSpec)).ToList();
 
-                var slots = BuildSlots(activeTechBookings, fromDate, totalDuration, now);
+                var slots = BuildSlots(activeTechBookings, totalDuration, now);
 
                 if (!slots.Any()) continue;
 
@@ -315,8 +309,7 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             if (booking.UserId != userId)
                 throw new ForbiddenException("ليس لديك صلاحية للموافقة على هذه المشكلة");
             if (booking.Status != BookingStatus.WaitingClientApproval)
-                throw new BadRequestException(
-                    $"حالة الحجز '{booking.Status}' — يجب WaitingClientApproval.");
+                throw new BadRequestException($"حالة الحجز '{booking.Status}' — يجب WaitingClientApproval.");
             if (issue.Status != AdditionalIssueStatus.Pending)
                 throw new BadRequestException("تمت معالجة هذه المشكلة بالفعل.");
 
@@ -333,8 +326,7 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             {
                 // Critical rejection: record acknowledgment, resume (no blocking)
                 booking.TechnicianReport =
-                    (booking.TechnicianReport ?? "") +
-                    $"\n[تحذير {DateTime.UtcNow:dd/MM/yyyy HH:mm} UTC] " +
+                    (booking.TechnicianReport ?? "") + $"\n[تحذير {DateTime.UtcNow:dd/MM/yyyy HH:mm} UTC] " +
                     $"رفض العميل المشكلة الحرجة: \"{issue.Title}\". استلام جزئي مقبول.";
                 booking.Status = BookingStatus.InProgress;
 
@@ -573,10 +565,10 @@ namespace CarMaintenance.Core.Service.Services.Bookings
 
                 await _notificationService.SendAsync(
                     userId: booking.UserId,
-                    title: totalCount > 1 ? $"تم إكمال خدمة {completedCount}/{totalCount}" : "تم إكمال الحجز",
+                    title: "تم إكمال الحجز",
                     message: $"انتهت صيانة سيارتك للحجز {booking.BookingNumber}. يمكنك الآن إتمام الدفع.",
                     type: NotificationType.BookingCompleted,
-                    actionUrl: $"/bookings/{booking.Id}/pay");   //
+                    actionUrl: $"/bookings/{booking.Id}/pay");
             }
 
             if (newStatus == BookingStatus.InProgress)
@@ -659,7 +651,6 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             return _mapper.Map<BookingDto>(updated);
         }
 
-
         public async Task CancelBookingByAdminAsync(int bookingId, string reason)
         {
             if (string.IsNullOrWhiteSpace(reason))
@@ -712,6 +703,50 @@ namespace CarMaintenance.Core.Service.Services.Bookings
 
         #region Private Helpers
 
+        private async Task ValidateChosenTechnicianAsync(string technicianId, IEnumerable<Domain.Models.Data.Service> services, DateTime scheduledUtc)
+        {
+            var tech = await _unitOfWork.GetRepo<Technician, string>()
+                .GetWithSpecAsync(new TechnicianSpecification(technicianId));
+
+            if (tech is null)
+                throw new BadRequestException("الفني المختار غير موجود");
+            if (!tech.IsAvailable)
+                throw new BadRequestException("الفني المختار غير متاح حالياً");
+
+            // 1) تطابق التخصص
+            var requiredSpecs = MapCategoriesToSpecs(services.Select(s => s.Category));
+            var techSpecs = NormalizeTechSpecs(tech.Specialization);
+            var (_, ratio, _, _) = ComputeCoverage(techSpecs, requiredSpecs);
+            if (ratio < MinCoverage)
+                throw new BadRequestException("الفني المختار لا يغطي تخصص الخدمات المطلوبة");
+
+            // 2) الطاقة اليومية
+            var totalDuration = services.Sum(s => s.EstimatedDurationMinutes);
+            var usedMins = await GetUsedMinutesOnDayAsync(technicianId, scheduledUtc);
+            if (MaxDailyMinutes - usedMins < totalDuration)
+                throw new BadRequestException("الفني المختار لا يملك وقتاً كافياً في هذا اليوم");
+
+            // 3) السلوت لسه فاضي (منع التعارض)
+            var activeBookings = (await _unitOfWork.GetRepo<Booking, int>()
+                .GetAllWithSpecAsync(new BookingByTechnicianActiveSpecification(technicianId))).ToList();
+
+            int slotStart = scheduledUtc.Hour * 60 + scheduledUtc.Minute;
+            int slotEnd = slotStart + Math.Max(totalDuration, MinSlotWidth);
+
+            bool overlaps = activeBookings
+                .Where(b => b.ScheduledDate.Date == scheduledUtc.Date)
+                .Any(b =>
+                {
+                    int s = b.ScheduledDate.Hour * 60 + b.ScheduledDate.Minute;
+                    int dur = b.BookingServices.Any() ? b.BookingServices.Sum(bs => bs.Duration) : MinSlotWidth;
+                    int e = s + Math.Max(dur, MinSlotWidth);
+                    return slotStart < e && slotEnd > s;   // تقاطع الفترتين
+                });
+
+            if (overlaps)
+                throw new BadRequestException("الموعد المختار لم يعد متاحاً لدى الفني، اختر موعداً آخر");
+        }
+
         private async Task<string?> SelectBestTechnicianAsync(List<string> requiredSpecs, int totalDuration, DateTime scheduledDate)
         {
             var allAvailable = (await _unitOfWork.GetRepo<Technician, string>().GetAllWithSpecAsync(new TechnicianSpecification(isAvailable: true))).ToList();
@@ -758,62 +793,6 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             return null;
         }
 
-        private async Task TryAutoAssignAsync(Booking booking, List<Domain.Models.Data.Service> services)
-        {
-            try
-            {
-                var requiredSpecs = MapCategoriesToSpecs(services.Select(s => s.Category));
-                var totalDuration = services.Sum(s => s.EstimatedDurationMinutes);
-
-                var techId = await SelectBestTechnicianAsync(requiredSpecs, totalDuration, booking.ScheduledDate);
-
-                if (techId == null)
-                {
-                    await NotifyAdminsAsync(
-                        title: $"حجز يحتاج تعيين يدوي #{booking.BookingNumber}",
-                        message: "لا يوجد فني متاح — يرجى التعيين يدوياً.",
-                        type: NotificationType.TechnicianAssigned,
-                        actionUrl: $"/admin/bookings/{booking.Id}");
-                    return;
-                }
-
-                booking.TechnicianId = techId;
-                _unitOfWork.GetRepo<Booking, int>().Update(booking);
-                await _unitOfWork.SaveChangesAsync();
-
-                var assigned = await _unitOfWork.GetRepo<Technician, string>().GetWithSpecAsync(new TechnicianSpecification(techId));
-
-                if (assigned != null)
-                {
-                    await _notificationService.SendAsync(
-                        userId: booking.UserId,
-                        title: "تم تعيين فني لحجزك",
-                        message: $"الفني {assigned.User.DisplayName} للحجز {booking.BookingNumber}.",
-                        type: NotificationType.TechnicianAssigned,
-                        actionUrl: $"/bookings/{booking.Id}");
-
-                    await _notificationService.SendAsync(
-                        userId: assigned.UserId,
-                        title: "تم تعيينك على حجز",
-                        message: $"الحجز {booking.BookingNumber} — {booking.ScheduledDate:dd/MM/yyyy HH:mm}.",
-                        type: NotificationType.TechnicianAssigned,
-                        actionUrl: $"/technician/bookings/{booking.Id}");
-                }
-            }
-            catch
-            {
-                try
-                {
-                    await NotifyAdminsAsync(
-                        title: $"خطأ في التعيين #{booking.BookingNumber}",
-                        message: "حدث خطأ في التعيين التلقائي — يرجى التعيين يدوياً.",
-                        type: NotificationType.TechnicianAssigned,
-                        actionUrl: $"/admin/bookings/{booking.Id}");
-                }
-                catch { /* never break booking creation */ }
-            }
-        }
-
         private async Task TryRestoreAvailabilityAsync(string technicianId, int excludeBookingId)
         {
             var actives = await _unitOfWork.GetRepo<Booking, int>()
@@ -847,11 +826,7 @@ namespace CarMaintenance.Core.Service.Services.Bookings
 
             var activeBookings = (await _unitOfWork.GetRepo<Booking, int>().GetAllWithSpecAsync(new BookingByTechnicianActiveSpecification(technicianId))).ToList();
 
-            var slots = BuildSlots(
-                activeBookings,
-                fromDate: DateTime.UtcNow.Date.AddDays(1),
-                requiredMinutes: MinSlotWidth,
-                now: DateTime.UtcNow);
+            var slots = BuildSlots(activeBookings, MinSlotWidth, DateTime.UtcNow);
 
             return new TechnicianAvailableSlotsDto
             {
@@ -870,7 +845,6 @@ namespace CarMaintenance.Core.Service.Services.Bookings
 
         #endregion
 
-
         #region Static helpers
 
         // Normalises service categories (English slugs) to distinct lowercase keys.
@@ -888,7 +862,6 @@ namespace CarMaintenance.Core.Service.Services.Bookings
                 .Distinct()
                 .ToList();
 
-        
         private static (bool full, double ratio, List<string> covered, List<string> uncovered) ComputeCoverage(List<string> techSpecs, List<string> required)
         {
             if (!required.Any()) return (true, 1.0, new(), new());
@@ -898,49 +871,54 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             return (ratio >= 1.0, ratio, covered, uncovered);
         }
 
-        private static List<AvailableSlotDto> BuildSlots(IReadOnlyList<Booking> activeBookings, DateTime fromDate, int requiredMinutes, DateTime now)
+        // بيحسب سلوتات الشغل المتاحة صح بتوقيت القاهرة (مش UTC خام)، وبيبدأ من "النهاردة" دايمًا
+        private static List<AvailableSlotDto> BuildSlots(IReadOnlyList<Booking> activeBookings, int requiredMinutes, DateTime nowUtc)
         {
-            var today = now.Date;
+            var cairoTz = TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
+            var todayCairo = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, cairoTz).Date;
+
             var result = new List<AvailableSlotDto>();
 
             for (int d = 0; d < MaxDaysLookAhead && result.Count < MaxSlotsToReturn; d++)
             {
-                var date = fromDate.Date.AddDays(d);
+                var dayCairo = todayCairo.AddDays(d);
 
-                // Build booked intervals for this day (minutes from midnight)
-                // End = start + max(duration, MinSlotWidth) to handle zero-duration edge case
-                var intervals = activeBookings.Where(b => b.ScheduledDate.Date == date)
-                                              .Select(b =>
-                                              {
-                                                  int s = b.ScheduledDate.Hour * 60 + b.ScheduledDate.Minute;
-                                                  int dur = b.BookingServices.Any()? b.BookingServices.Sum(bs => bs.Duration) : MinSlotWidth;
-                                                  return (Start: s, End: s + Math.Max(dur, MinSlotWidth));
-                                              })
-                                              .OrderBy(i => i.Start)
-                                              .ToList();
+                // فترات الحجوزات الحالية في نفس اليوم (بتوقيت القاهرة، بالدقايق من منتصف الليل)
+                var intervals = activeBookings
+                    .Select(b =>
+                    {
+                        var localStart = TimeZoneInfo.ConvertTimeFromUtc(b.ScheduledDate, cairoTz);
+                        int dur = b.BookingServices.Any() ? b.BookingServices.Sum(bs => bs.Duration) : MinSlotWidth;
+                        return (LocalDate: localStart.Date, Start: localStart.Hour * 60 + localStart.Minute, Duration: dur);
+                    })
+                    .Where(bi => bi.LocalDate == dayCairo)
+                    .Select(bi => (Start: bi.Start, End: bi.Start + Math.Max(bi.Duration, MinSlotWidth)))
+                    .OrderBy(i => i.Start)
+                    .ToList();
 
                 int cursor = WorkStartMinutes;
 
                 while (cursor + requiredMinutes <= WorkEndMinutes && result.Count < MaxSlotsToReturn)
                 {
-                    var slotDateTime = date.AddMinutes(cursor);
+                    var slotLocal = dayCairo.AddMinutes(cursor);
+                    var slotUtc = TimeZoneInfo.ConvertTimeToUtc(slotLocal, cairoTz);
 
                     // Must be in the future
-                    if (slotDateTime <= now)
+                    if (slotUtc <= nowUtc)
                     {
                         cursor += SlotStepMinutes;
                         continue;
                     }
 
                     // Overlap check: any interval where [cursor, cursor+required) intersects [start, end)
-                    var blocking = intervals .Where(i => cursor < i.End && cursor + requiredMinutes > i.Start).ToList();
+                    var blocking = intervals.Where(i => cursor < i.End && cursor + requiredMinutes > i.Start).ToList();
 
                     if (!blocking.Any())
                     {
                         result.Add(new AvailableSlotDto
                         {
-                            SlotDateTime = slotDateTime,
-                            Label = FormatSlotLabel(slotDateTime, today)
+                            SlotDateTime = slotUtc,
+                            Label = FormatSlotLabel(dayCairo, slotLocal.Hour, todayCairo)
                         });
                         cursor += SlotStepMinutes;
                     }
@@ -955,23 +933,20 @@ namespace CarMaintenance.Core.Service.Services.Bookings
             return result;
         }
 
-        private static string FormatSlotLabel(DateTime slotUtc, DateTime todayUtc)
+        private static string FormatSlotLabel(DateTime dayCairo, int hourCairo, DateTime todayCairo)
         {
-            var cairoTz = TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
-            var slot = TimeZoneInfo.ConvertTimeFromUtc(slotUtc, cairoTz);
-            var today = TimeZoneInfo.ConvertTimeFromUtc(todayUtc, cairoTz).Date;
+            var day = dayCairo == todayCairo ? "اليوم" :
+                      dayCairo == todayCairo.AddDays(1) ? "غداً" :
+                      dayCairo == todayCairo.AddDays(2) ? "بعد غد" :
+                      dayCairo.ToString("dd/MM");
 
-            var day = slot.Date == today.AddDays(1) ? "غداً" :
-                      slot.Date == today.AddDays(2) ? "بعد غد" :
-                      slot.Date.ToString("dd/MM");
-            var h12 = slot.Hour > 12 ? slot.Hour - 12 : slot.Hour == 0 ? 12 : slot.Hour;
-            return $"{day} {h12}:00 {(slot.Hour < 12 ? "ص" : "م")}";
+            var h12 = hourCairo > 12 ? hourCairo - 12 : hourCairo == 0 ? 12 : hourCairo;
+            return $"{day} {h12}:00 {(hourCairo < 12 ? "ص" : "م")}";
         }
 
         private static string GenerateBookingNumber()
             => $"BK-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}";
 
         #endregion
-
     }
 }
